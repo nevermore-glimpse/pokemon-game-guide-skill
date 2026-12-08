@@ -8,6 +8,7 @@ import os
 import re
 
 from common import as_int, data_dir, get, ivars, load_dat, out_dir, try_load
+from mapdata import cn_num
 import rmtable
 
 TILE = 32
@@ -87,7 +88,8 @@ def render_map(game, mid, tile=None):
         return None, None
     w, h = table["xsize"], table["ysize"]
     if tile is None:
-        tile = 32 if max(w, h) <= 70 else 24 if max(w, h) <= 120 else 16
+        # 目标：地图部分约 1100px 宽，HTML 里缩放后文字还看得清
+        tile = max(12, min(32, 1100 // max(w, h)))
     scale = tile / float(TILE)
 
     tileset, autos, _ = _tileset(game, mid)
@@ -121,6 +123,14 @@ def render_map(game, mid, tile=None):
     return canvas, {"w": w, "h": h, "tile": tile}
 
 
+MARK_STYLE = {
+    "door":  ((214, 40, 40, 255), "门"),
+    "item":  ((240, 190, 40, 255), "道具"),
+    "block": ((120, 120, 130, 255), "障碍"),
+    "battle": ((50, 110, 200, 255), "对战"),
+}
+
+
 def _route_points(path):
     """把逐格路径抽成拐点序列。"""
     if not path or len(path) < 2:
@@ -136,81 +146,245 @@ def _route_points(path):
     return pts
 
 
-def _label(dr, xy, text, font, fill):
-    """带白边的文字，避开地图底色干扰。"""
+def _label(dr, xy, text, font, fill, bg=True):
+    """默认白底；bg=False 时改用白描边，适合压在墙面上。"""
     x, y = xy
-    for dx in (-1, 0, 1):
-        for dy in (-1, 0, 1):
-            if dx or dy:
-                dr.text((x + dx, y + dy), text, font=font, fill=(255, 255, 255, 235))
-    dr.text((x, y), text, font=font, fill=fill)
+    if bg:
+        try:
+            w = dr.textlength(text, font=font)
+            dr.rectangle([x - 3, y - 2, x + w + 3, y + font.size + 2],
+                         fill=(255, 255, 255, 225))
+        except AttributeError:
+            pass
+        dr.text((x, y), text, font=font, fill=fill)
+    else:
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if dx or dy:
+                    dr.text((x + dx, y + dy), text, font=font,
+                            fill=(255, 255, 255, 235))
+        dr.text((x, y), text, font=font, fill=fill)
 
 
-def draw_route(img, meta, path, title="", notes=None):
-    """在图上画红线 + 红底白字序号；起点绿、终点红。"""
+def collect_markers(game, mid, data=None, items=None, limit=40):
+    """地图上值得标出来的东西：传送门、道具、机关、对战 NPC。"""
+    import mapdata
+    data = data or mapdata.parse_map(game, mid)
+    if data is None:
+        return []
+    out = []
+    for ev in data["events"]:
+        name = ev["name"]
+        kind, label = None, ""
+        for pg in ev["pages"]:
+            for st in pg["steps"]:
+                if st["t"] == "transfer" and st.get("map"):
+                    kind = "door"
+                    label = game.map_name(st["map"])[-5:]
+                    break
+                if st["t"] == "trainer":
+                    kind, label = "battle", st.get("name") or name
+                    break
+                code = str(st.get("code") or "")
+                if st["t"] == "script" and any(
+                        k in code for k in ("Boulder", "pbPushThisBoulder",
+                                            "pbStrength")):
+                    kind, label = "block", "石块"
+                    break
+            if kind:
+                break
+        if kind:
+            out.append({"x": ev["x"], "y": ev["y"], "kind": kind,
+                        "label": (label or name)[:10]})
+    for it in (items or []):
+        if it.get("map") == data["id"]:
+            out.append({"x": it["x"], "y": it["y"], "kind": "item",
+                        "label": it.get("name", "")[:8]})
+    seen, uniq = set(), []
+    for mk in out:                       # 同一格只留一个标注
+        key = (mk["x"], mk["y"], mk["kind"])
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(mk)
+    return uniq[:limit]
+
+
+def _near(path, pt, dist=3):
+    return any(abs(pt[0] - p[0]) <= dist and abs(pt[1] - p[1]) <= dist for p in path)
+
+
+def _paint(canvas, meta, path, segments, markers, fontset, offset,
+           label_set=None):
+    """在给定画布上画标注（主图与放大图共用）。"""
+    from PIL import ImageDraw
+    tile, (ox, oy) = meta["tile"], offset
+    dr = ImageDraw.Draw(canvas)
+    f_num, f_small, f_mark = fontset
+
+    def px(p):
+        return p[0] * tile + tile // 2 + ox, p[1] * tile + tile // 2 + oy
+
+    for mk in (markers or []):
+        x, y = px((mk["x"], mk["y"]))
+        color = MARK_STYLE.get(mk["kind"], ((150, 150, 150, 255), ""))[0]
+        s = max(7, tile // 3)
+        if mk["kind"] == "door":
+            dr.rectangle([x - s, y - s, x + s, y + s], outline=color, width=2)
+        elif mk["kind"] == "block":
+            dr.line([x - s, y - s, x + s, y + s], fill=color, width=3)
+            dr.line([x - s, y + s, x + s, y - s], fill=color, width=3)
+        else:
+            rr = max(3, s // 2)
+            dr.ellipse([x - rr, y - rr, x + rr, y + rr], fill=color)
+        show_text = label_set is None or (mk["x"], mk["y"]) in label_set
+        if mk["kind"] in ("door", "block") and mk["label"] and show_text:
+            tw = dr.textlength(mk["label"], font=f_mark)
+            _label(dr, (x - tw / 2, y - s - f_mark.size - 3), mk["label"],
+                   f_mark, color, bg=False)
+
+    if len(path) > 1:
+        pts = [px(p) for p in path]
+        dr.line(pts, fill=(255, 255, 255, 240), width=max(7, int(tile * 0.34)),
+                joint="curve")
+        dr.line(pts, fill=(214, 40, 40, 235), width=max(3, int(tile * 0.18)),
+                joint="curve")
+
+    r = max(9, int(tile * 0.46))
+    for sg in segments:
+        x, y = px(sg["end"])
+        dr.ellipse([x - r, y - r, x + r, y + r], fill=(214, 40, 40, 255),
+                   outline=(255, 255, 255, 255), width=2)
+        glyph = cn_num(sg["i"]) if sg["i"] <= 20 else str(sg["i"])
+        tw = dr.textlength(glyph, font=f_num)
+        dr.text((x - tw / 2, y - f_num.size * 0.62), glyph, font=f_num,
+                fill=(255, 255, 255, 255))
+
+    if path:
+        sx, sy = px(path[0])
+        dr.ellipse([sx - r, sy - r, sx + r, sy + r], fill=(24, 140, 60, 255),
+                   outline=(255, 255, 255, 255), width=2)
+        _label(dr, (sx + r + 4, sy - r), "起点", f_small, (16, 110, 45, 255))
+        ex, ey = px(path[-1])
+        _label(dr, (ex - r - 46, ey + r + 6), "终点", f_small, (170, 25, 25, 255))
+    return canvas
+
+
+def draw_route(img, meta, path, title="", notes=None, segments=None,
+               markers=None, inset=True):
+    """地图 + 红线 + 编号 + 环境标注 + 图上步骤表 + 局部放大。"""
     from PIL import Image, ImageDraw
+    import mapdata
+
     tile = meta["tile"]
     W, H = img.size
-    pad = 46 if tile >= 24 else 34
-    out = Image.new("RGBA", (W, H + pad * 2), (255, 255, 255, 255))
-    out.alpha_composite(img, (0, pad))
+    segments = segments if segments is not None else mapdata.segments(path)
+    pad = 14
+    f_title = _font(max(20, int(tile * 1.25)))
+    f_step = _font(max(14, int(tile * 0.85)))
+    f_num = _font(max(12, int(tile * 0.62)))
+    f_small = _font(max(11, W // 150))
+    f_mark = _font(max(10, int(tile * 0.34)))
+    fonts = (f_num, f_small, f_mark)
+
+    # ---- 步骤表（图上文字版，与编号一一对应）
+    door_at = {}
+    for mk in (markers or []):
+        if mk["kind"] == "door":
+            door_at[(mk["x"], mk["y"])] = mk["label"]
+        elif mk["kind"] == "block":
+            door_at[(mk["x"], mk["y"])] = "石块"
+    step_lines = []
+    for sg in segments:
+        ex, ey = sg["end"]
+        extra = ""
+        if (ex, ey) in door_at:
+            extra = "  ← " + door_at[(ex, ey)]
+        step_lines.append("%s %s %s %d 格 → (%d,%d)%s"
+                          % (mapdata.cn_num(sg["i"]) if sg["i"] <= 20
+                             else str(sg["i"]), sg["arrow"], sg["dir"],
+                             sg["len"], ex, ey, extra))
+
+    cols = 1 if len(step_lines) <= 14 else 2
+    per_col = (len(step_lines) + cols - 1) // cols
+    line_h = f_step.size + 9
+    text_h = 40 + per_col * line_h + 10
+
+    # 只给「起点/终点所在的传送门」和「路线上的石块」加文字，其余只画框，避免糊成一片
+    label_set = set()
+    if path:
+        label_set |= {(path[0][0], path[0][1]), (path[-1][0], path[-1][1])}
+        for mx in (markers or []):
+            if mx["kind"] == "block" and _near(path, (mx["x"], mx["y"]), 1):
+                label_set.add((mx["x"], mx["y"]))
+
+    map_canvas = Image.new("RGBA", (W + pad * 2, H + pad), (255, 255, 255, 255))
+    map_canvas.alpha_composite(img, (pad, 0))
+    _paint(map_canvas, meta, path, segments, markers, fonts, (pad, 0), label_set)
+
+    inset_img = None
+    if inset and path and (len(path) > 20 or max(meta["w"], meta["h"]) > 42):
+        anchor = path[int(len(path) * 0.45)]
+        win_w, win_h = 26, 17
+        x0 = max(0, min(anchor[0] - win_w // 2, meta["w"] - win_w))
+        y0 = max(0, min(anchor[1] - win_h // 2, meta["h"] - win_h))
+        x1, y1 = min(meta["w"], x0 + win_w), min(meta["h"], y0 + win_h)
+        box = (x0 * tile + pad, y0 * tile, x1 * tile + pad, y1 * tile)
+        crop = map_canvas.crop(box)
+        inset_img = crop.resize((crop.size[0] * 2, crop.size[1] * 2), Image.NEAREST)
+
+    legend_h = 58
+    body_w = max(map_canvas.size[0],
+                 (inset_img.size[0] if inset_img else 0)) + pad * 2
+    canvas_w = max(body_w, 560)
+    canvas_h = (text_h + map_canvas.size[1] + legend_h
+                + ((inset_img.size[1] + 26) if inset_img else 0))
+    out = Image.new("RGBA", (canvas_w, canvas_h), (255, 255, 255, 255))
     dr = ImageDraw.Draw(out)
 
-    f_title = _font(18 if tile >= 24 else 15)
-    f_num = _font(max(11, int(tile * 0.52)))
-    f_small = _font(max(10, int(tile * 0.42)))
-
     if title:
-        dr.text((10, 8), title, font=f_title, fill=(20, 20, 20, 255))
+        dr.text((pad + 2, 6), title, font=f_title, fill=(20, 20, 20, 255))
+    for i, line in enumerate(step_lines):
+        col, row = i // per_col, i % per_col
+        dr.text((pad + 4 + col * (canvas_w // 2), 42 + row * line_h), line,
+                font=f_step, fill=(45, 45, 45, 255))
 
-    def cx(p):
-        return p[0] * tile + tile // 2
+    out.alpha_composite(map_canvas, (pad, text_h))
+    if inset_img:
+        ix = pad
+        iy = text_h + map_canvas.size[1] + 20
+        dr.text((ix, iy - 18), "路线区域放大 2×", font=f_small, fill=(90, 90, 90, 255))
+        out.alpha_composite(inset_img, (ix, iy))
+        dr.rectangle([ix - 1, iy - 1, ix + inset_img.size[0],
+                      iy + inset_img.size[1]], outline=(200, 200, 200, 255))
 
-    def cy(p):
-        return p[1] * tile + tile // 2 + pad
-
-    # 白色描边 + 红色主线
-    if len(path) > 1:
-        xs = [(cx(p), cy(p)) for p in path]
-        dr.line(xs, fill=(255, 255, 255, 235), width=max(6, int(tile * 0.30)),
-                joint="curve")
-        dr.line(xs, fill=(214, 40, 40, 255), width=max(3, int(tile * 0.16)),
-                joint="curve")
-
-    pts = _route_points(path)
-    for i, p in enumerate(pts):
-        x, y = cx(p), cy(p)
-        r = max(8, int(tile * 0.44))
-        if i == 0:
-            dr.ellipse([x - r, y - r, x + r, y + r], fill=(24, 140, 60, 255),
-                       outline=(255, 255, 255, 255), width=2)
-            _label(dr, (x + r + 5, y - r), "起点", f_small, (16, 110, 45, 255))
-        elif i == len(pts) - 1:
-            dr.ellipse([x - r, y - r, x + r, y + r], fill=(200, 30, 30, 255),
-                       outline=(255, 255, 255, 255), width=2)
-            _label(dr, (x + r + 5, y - r), "终点", f_small, (170, 25, 25, 255))
-        else:
-            dr.ellipse([x - r + 1, y - r + 1, x + r - 1, y + r - 1],
-                       fill=(214, 40, 40, 255), outline=(255, 255, 255, 255), width=2)
-            label = str(i)
-            tw = dr.textlength(label, font=f_num)
-            dr.text((x - tw / 2, y - r * 0.72), label, font=f_num,
-                    fill=(255, 255, 255, 255))
-
-    # 底部图例 / 说明
+    lx, ly = pad + 2, canvas_h - legend_h + 6
+    legend = [("红线＝走法", (214, 40, 40, 255)),
+              ("编号＝转向顺序", (214, 40, 40, 255)),
+              ("绿点＝起点", (24, 140, 60, 255)),
+              ("红框＝传送门", (214, 40, 40, 255)),
+              ("黄点＝道具", (240, 190, 40, 255)),
+              ("灰叉＝石块", (120, 120, 130, 255))]
+    for i, (text, color) in enumerate(legend):
+        x = lx + (i % 3) * 175
+        y = ly + (i // 3) * 18
+        dr.rectangle([x, y + 3, x + 10, y + 12], fill=color)
+        dr.text((x + 15, y), text, font=f_small, fill=(70, 70, 70, 255))
     if notes:
-        y0 = H + pad + 4
-        for i, line in enumerate(notes[:3]):
-            dr.text((10, y0 + i * 15), line, font=f_small, fill=(90, 90, 90, 255))
+        dr.text((lx, ly + 40), notes[0][:110], font=f_small, fill=(140, 140, 140, 255))
     return out
 
 
-def save_route_map(game, mid, path, name=None, title=None, notes=None):
+def save_route_map(game, mid, path, name=None, title=None, notes=None,
+                   markers=None, segments=None):
     """渲染 + 标注 + 存到 攻略/assets/路线图/，返回相对路径。"""
     img, meta = render_map(game, mid)
     if img is None:
         return None
-    out = draw_route(img, meta, path, title=title or "", notes=notes)
+    if markers is None:
+        markers = collect_markers(game, mid)
+    out = draw_route(img, meta, path, title=title or "", notes=notes,
+                     markers=markers, segments=segments)
     d = os.path.join(out_dir(game), "assets", "路线图")
     os.makedirs(d, exist_ok=True)
     fname = "%03d-%s.png" % (as_int(mid), re.sub(r"[\\/:*?\"<>|\s]+", "_",

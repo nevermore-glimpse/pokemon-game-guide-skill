@@ -242,7 +242,7 @@ def cmd_route(args):
         _say("%s (%d,%d) → %s (%d,%d)：%d 步"
              % (r["from"]["name"], r["from"]["x"], r["from"]["y"],
                 r["to"]["name"], r["to"]["x"], r["to"]["y"], r["steps"]))
-        _say("  " + "，".join(r["segments"]))
+        _say("  " + mapdata.segments_text(r["segments"]))
         rel = maprender.save_route_map(
             g, args.map, r["path"], name=data["name"],
             title="%s：%s → %s（%d 步）"

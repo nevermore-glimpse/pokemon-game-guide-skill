@@ -584,24 +584,44 @@ def route(game, mid, src, dst, limit=20000):
     return list(reversed(path))
 
 
+CN_NUM = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+
+
+def cn_num(i):
+    return CN_NUM[i - 1] if 1 <= i <= len(CN_NUM) else "(%d)" % i
+
+
+ARROW = {"北": "↑", "南": "↓", "东": "→", "西": "←"}
+
+
 def segments(path):
-    """[(x,y)...] → ["向东 12 格", ...]"""
+    """[(x,y)...] → [{i, dir, arrow, len, end}]，与图上编号一一对应。"""
     out = []
     if not path or len(path) < 2:
         return out
-    cur_dir = None
-    run = 0
-    start = path[0]
+    cur_dir, run, end_pt = None, 0, None
     for (x0, y0), (x1, y1) in zip(path, path[1:]):
-        d = ("东" if x1 > x0 else "西" if x1 < x0 else "南" if y1 > y0 else "北")
+        d = "东" if x1 > x0 else "西" if x1 < x0 else "南" if y1 > y0 else "北"
         if d == cur_dir:
             run += 1
+            end_pt = (x1, y1)
         else:
             if cur_dir:
-                out.append((cur_dir, run, (x0, y0)))
-            cur_dir, run = d, 1
-    out.append((cur_dir, run, path[-2 + 1] if len(path) > 1 else start))
-    return ["向%s %d 格（到 %d,%d）" % (d, n, p[0], p[1]) for d, n, p in out]
+                out.append({"dir": cur_dir, "arrow": ARROW[cur_dir],
+                            "len": run, "end": end_pt})
+            cur_dir, run, end_pt = d, 1, (x1, y1)
+    if cur_dir:
+        out.append({"dir": cur_dir, "arrow": ARROW[cur_dir],
+                    "len": run, "end": end_pt})
+    for n, seg in enumerate(out, 1):
+        seg["i"] = n
+    return out
+
+
+def segments_text(segs, sep="；"):
+    return sep.join("%s %s%s %d 格 → (%d,%d)"
+                    % (cn_num(x["i"]), x["arrow"], x["dir"], x["len"],
+                       x["end"][0], x["end"][1]) for x in segs)
 
 
 def portals(game, data):
@@ -639,6 +659,8 @@ def maze_routes(game, data, max_pairs=3):
         return []
     scored = []
     for t in uniq[1:]:
+        if t.get("to") == src.get("to"):
+            continue                     # 同一出口的两把梯子，算出来没意义
         path = path_of(prev, (t["x"], t["y"]))
         if path and len(path) > 3:
             scored.append((len(path), t, path))

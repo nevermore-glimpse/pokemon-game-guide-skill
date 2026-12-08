@@ -100,6 +100,31 @@ python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/s
 
 ---
 
+# 这个技能不绑定任何具体游戏
+
+本技能是**通用**的 Essentials 同人游戏攻略工具，黑暗升起 / 光与暗只是测试样本。
+改代码时守住这几条：
+
+| 层面 | 规则 |
+|---|---|
+| 游戏名、地名、道具名、角色名 | **不许写进代码**。全部来自数据表 |
+| 数据来源 | 按文件存在性探测：`species.dat` → 否则 `PBS/pokemon.txt`；`messages_chinese_*.dat` / `intl.dat` / `chinese.dat` → 否则原文 |
+| 事件 API | 用正则族匹配（`:X` / `PBItems::X` / `"X"` 三种写法都吃）。遇到新插件写法，扩 `mapdata.py` 的正则，不要在正文里手改 |
+| 语言 | 以游戏自带语言包为准；没有语言包就保留原文，正文标「原文：…」 |
+| 章节结构 | 八章固定，但内容多少由数据决定；没有的内容写「本作没有」而不是编 |
+| 地图渲染 | 图块集名、自动图块名、图像都从 `Tilesets.rxdata` 与 `Graphics/` 读，不写死 |
+
+**已实测的引擎代际**：v21.1（黑暗升起重制、Hero Legacy、Dregs）、v16（Azabache，
+无 `species.dat`，走 PBS 兜底）。新游戏先跑 `doctor`，对照输出判断走哪条路。
+
+适配新游戏的检查顺序：
+
+1. `doctor` 看 `Species / Moves / Items / Encounters / Trainers / PluginScripts` 哪些 ✘
+2. `intl --sample "..."` 抽查译名；0 条说明没有语言包，正文要自己译
+3. `maps` 看事件道具 / 定点战数量是否为 0 —— 是 0 就说明脚本 API 没匹配上，
+   去 `mapdata.py` 加正则（`pbItemBall` / `PBItems::` / `WildBattle.start` / `passCheck` …）
+4. `route --map N` 看能不能出图；出不了说明 `Tilesets.rxdata` 结构不同
+
 # 流水线
 
 ## 第 0 步：体检
@@ -227,8 +252,10 @@ python pkmn_guide.py --game "<游戏>" story --map 5  # 只看某张图
 
 谜题：`passCheck(...)` 的口令事件（**答案就是第一个参数**）、输入框、多开关机关。
 
-迷宫：草稿会**把地图画成 PNG，用红线画出路线、红底白字标转向序号**
-（绿点起点、红点终点），并附「向北 4 格（到 47,30）」的逐段文字。
+迷宫：草稿会**把地图渲染成 PNG，并在一张图里给出**
+标题（起点→终点、总步数）、图上步骤表（①②③ 与地图编号一一对应）、
+红线路线、环境标注（红框传送门 / 黄点道具 / 灰叉石块）、
+长路线额外给一张 2× 局部放大、底部图例。
 你负责校对（机关门、单向通道、秘传机不认）并补语义（把 `EV143` 换成「洞口」）。
 单张地图临时算路线用 `route --map N [--from x,y --to x,y]`。
 规范见 `assets/prompts/puzzle.md`：**先给答案，再给步骤**。

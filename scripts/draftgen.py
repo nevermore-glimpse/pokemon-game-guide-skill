@@ -602,7 +602,7 @@ def draft_puzzle(game, force=False):
                 out.append("- **%s (%d,%d) → %s (%d,%d)**（%d 步）：%s"
                            % (r["from"]["name"], r["from"]["x"], r["from"]["y"],
                               r["to"]["name"], r["to"]["x"], r["to"]["y"],
-                              r["steps"], "，".join(r["segments"])))
+                              r["steps"], mapdata.segments_text(r["segments"])))
             if routes and pics < 25 and maprender is not None:
                 r = routes[0]
                 rel = maprender.save_route_map(
