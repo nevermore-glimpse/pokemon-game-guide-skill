@@ -1,0 +1,5 @@
+.pkmn_guide/
+temp/
+temp[0-9]*/
+__pycache__/
+*.pyc
