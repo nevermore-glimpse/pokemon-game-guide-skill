@@ -586,18 +586,36 @@ def draft_puzzle(game, force=False):
         if len(mazes) >= 40:
             break
     if mazes:
-        out += ["## 迷宫与洞窟走法（按图块通行性推算）", "",
-                "> 起终点是地图上的传送口；路线是四方向最短路，"
-                "遇门/楼梯时终点自动放行。", ""]
+        try:
+            import maprender
+        except Exception:                                # noqa: BLE001
+            maprender = None
+        out += ["## 迷宫与洞窟走法", "",
+                "> 红线＝路线，① ② ③＝转向顺序；绿点起点、红点终点。",
+                "> 路线按图块通行性四方向最短路推算，遇门/楼梯时终点自动放行。", ""]
+        pics = 0
         for mp, ps, routes in mazes[:40]:
             out.append("### %s（地图 %03d，%dx%d，%d 个出口）"
                        % (mp["name"], mp["id"], mp["width"], mp["height"], len(ps)))
             out.append("")
             for r in routes:
-                out.append("- **%s (%d,%d) → %s (%d,%d)**：%s"
+                out.append("- **%s (%d,%d) → %s (%d,%d)**（%d 步）：%s"
                            % (r["from"]["name"], r["from"]["x"], r["from"]["y"],
                               r["to"]["name"], r["to"]["x"], r["to"]["y"],
-                              "，".join(r["segments"])))
+                              r["steps"], "，".join(r["segments"])))
+            if routes and pics < 25 and maprender is not None:
+                r = routes[0]
+                rel = maprender.save_route_map(
+                    game, mp["id"], r["path"], name=mp["name"],
+                    title="%s：%s → %s（%d 步）"
+                          % (mp["name"], r["from"]["name"], r["to"]["name"],
+                             r["steps"]),
+                    notes=["红线＝路线，① ② ③＝转向顺序（按编号走）",
+                           "绿点＝起点，红点＝终点"])
+                if rel:
+                    out.append("![%s 路线图](%s)" % (mp["name"], rel))
+                    out.append("")
+                    pics += 1
             out.append("")
 
     out += ["---", "",

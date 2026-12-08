@@ -646,5 +646,5 @@ def maze_routes(game, data, max_pairs=3):
     out = []
     for steps, t, path in scored[:max_pairs]:
         out.append({"from": src, "to": t, "steps": steps,
-                    "segments": segments(path)})
+                    "segments": segments(path), "path": path})
     return out

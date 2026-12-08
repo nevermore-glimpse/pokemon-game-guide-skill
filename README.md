@@ -26,7 +26,7 @@ cd pokemon-game-guide-skill
 python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
-只需要 **Python 3.9+** 和 `rubymarshal`。Windows 可双击 `install_env.bat`，
+只需要 **Python 3.9+**、`rubymarshal` 与 `pillow`（后者用于画迷宫路线图）。Windows 可双击 `install_env.bat`，
 Linux / macOS 用 `bash install_env.sh`。
 
 ## 快速开始
@@ -60,7 +60,7 @@ python pkmn_guide.py --game "<游戏根目录>" build
     ├── 总览.html                   首页
     ├── 01-主线剧情.html / .md
     ├── 02-支线剧情.html / .md      任务 / 委托点 / 流程 / 条件 / 奖励
-    ├── 03-谜题与迷宫.html / .md    口令 + 迷宫 BFS 走法
+    ├── 03-谜题与迷宫.html / .md    口令 + 迷宫红线路线图
     ├── 04-野生遭遇.html / .md
     ├── 05-宝可梦图鉴.html / .md
     ├── 06-地图道具.html / .md      坐标 + 具体获取方法
@@ -68,6 +68,7 @@ python pkmn_guide.py --game "<游戏根目录>" build
     ├── 08-通关之后.html / .md
     ├── 图鉴速查.html               名字索引（>600 条自动分页）
     ├── 遭遇速查.html               地点索引 → 该图遭遇表
+    ├── assets/路线图/              地图贴图 + 红线走法（自动生成）
     ├── data/                       事实数据（图鉴数据.json 等）
     └── md/                         章节 md 源文件
 ```
@@ -99,6 +100,7 @@ python pkmn_guide.py trainers               # 全训练家队伍
 python pkmn_guide.py maps [--only legend]   # 事件 / 道具 / 定点 / 设施 / 遭遇
 python pkmn_guide.py quests                 # 任务表 + 触发点
 python pkmn_guide.py story [--list|--map N] # 推进顺序 + 逐图摘要
+python pkmn_guide.py route --map N [--from x,y --to x,y]   # 地图红线路线图
 python pkmn_guide.py draft [--only ...] [--force]   # md 草稿
 python pkmn_guide.py build                  # md → HTML 站点
 python pkmn_guide.py status                 # 看已经生成了什么
@@ -117,7 +119,8 @@ python pkmn_guide.py status                 # 看已经生成了什么
 
 - v20 / v20.1 / v21 / v21.1 全量支持（图鉴、遭遇、任务、队伍、事件）
 - v19 及更早：`PBS/*.txt` 兜底出图鉴与地图名
-- 迷宫走法：解码 RGSS 图块通行性，四方向 BFS 输出「向北 4 格（到 47,30）」
+- 迷宫走法：解码 RGSS 图块通行性，四方向 BFS；把地图渲染成 PNG，
+  用红线画出路线、红底白字标转向序号（绿点起点 / 红点终点），附文字版逐段说明
 - 口令谜题：`passCheck("答案", ...)` 的答案直接从事件里取
 - 插件容器解压：任务表、等级上限等配置
 

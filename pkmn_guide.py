@@ -14,7 +14,7 @@ RUNTIME_PY = os.path.join(ROOT, "runtime", "python", "Scripts", "python.exe")
 if os.name != "nt":
     RUNTIME_PY = os.path.join(ROOT, "runtime", "python", "bin", "python")
 
-REQUIRED = (("rubymarshal", "rubymarshal"),)
+REQUIRED = (("rubymarshal", "rubymarshal"), ("PIL", "pillow"))
 
 
 def _reexec_runtime():

@@ -213,6 +213,47 @@ def cmd_story(args):
     return 0
 
 
+# ------------------------------------------------------------------ route
+def cmd_route(args):
+    import mapdata
+    import maprender
+    g = load_game(args)
+    data = mapdata.parse_map(g, args.map)
+    if data is None:
+        _say("没有这张地图：%s" % args.map)
+        return 1
+    if args.src and args.dst:
+        src = tuple(int(x) for x in args.src.split(","))
+        dst = tuple(int(x) for x in args.dst.split(","))
+        path = mapdata.route(g, args.map, src, dst)
+        if not path:
+            _say("这两点之间走不通（可能被墙、机关或单向通道隔开）")
+            return 1
+        routes = [{"from": {"name": "起点", "x": src[0], "y": src[1]},
+                   "to": {"name": "终点", "x": dst[0], "y": dst[1]},
+                   "steps": len(path), "segments": mapdata.segments(path),
+                   "path": path}]
+    else:
+        routes = mapdata.maze_routes(g, data, max_pairs=args.pairs)
+    if not routes:
+        _say("这张地图没有可算的路线（出口少于 2 个，或全是死路）")
+        return 1
+    for r in routes:
+        _say("%s (%d,%d) → %s (%d,%d)：%d 步"
+             % (r["from"]["name"], r["from"]["x"], r["from"]["y"],
+                r["to"]["name"], r["to"]["x"], r["to"]["y"], r["steps"]))
+        _say("  " + "，".join(r["segments"]))
+        rel = maprender.save_route_map(
+            g, args.map, r["path"], name=data["name"],
+            title="%s：%s → %s（%d 步）"
+                  % (data["name"], r["from"]["name"], r["to"]["name"], r["steps"]),
+            notes=["红线＝路线，① ② ③＝转向顺序（按编号走）",
+                   "绿点＝起点，红点＝终点"])
+        if rel:
+            _say("  图：攻略/" + rel)
+    return 0
+
+
 # ------------------------------------------------------------------ draft
 def cmd_draft(args):
     import draftgen
@@ -303,6 +344,13 @@ def build_parser():
     s.add_argument("--print", action="store_true", help="按顺序打印全部摘要")
     s.add_argument("--min-score", type=int, default=0)
     s.set_defaults(func=cmd_story)
+
+    s = sub.add_parser("route", help="算迷宫走法并画成红线路图")
+    s.add_argument("--map", type=int, required=True)
+    s.add_argument("--from", dest="src", help="起点 x,y")
+    s.add_argument("--to", dest="dst", help="终点 x,y")
+    s.add_argument("--pairs", type=int, default=3, help="自动选几组出入口")
+    s.set_defaults(func=cmd_route)
 
     s = sub.add_parser("draft", help="把导出数据铺成 md 草稿（表格齐全）")
     s.add_argument("--only", nargs="*",

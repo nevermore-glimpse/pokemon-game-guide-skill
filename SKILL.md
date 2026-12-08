@@ -92,7 +92,8 @@ python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/s
     │   ├── 地图事件.json  地图道具.json  野生遭遇.json
     │   ├── 定点战斗.json  赠送宝可梦.json 设施与商店.json
     │   └── 任务数据.json  训练家队伍.json 等级上限.json
-    └── assets/                     （只有 dex --images 才会生成）
+    └── assets/
+        └── 路线图/                 迷宫红线图（自动生成）
         ├── 宝可梦图/
         └── 道具图/
 ```
@@ -226,9 +227,10 @@ python pkmn_guide.py --game "<游戏>" story --map 5  # 只看某张图
 
 谜题：`passCheck(...)` 的口令事件（**答案就是第一个参数**）、输入框、多开关机关。
 
-迷宫：草稿会用**图块通行性做四方向 BFS**，直接给出「传送口 A → 传送口 B：
-向北 4 格（到 47,30），向西 22 格……」的逐段路线。你负责校对
-（机关门、单向通道、秘传机不认）并补语义（把 `EV143` 换成「洞口」）。
+迷宫：草稿会**把地图画成 PNG，用红线画出路线、红底白字标转向序号**
+（绿点起点、红点终点），并附「向北 4 格（到 47,30）」的逐段文字。
+你负责校对（机关门、单向通道、秘传机不认）并补语义（把 `EV143` 换成「洞口」）。
+单张地图临时算路线用 `route --map N [--from x,y --to x,y]`。
 规范见 `assets/prompts/puzzle.md`：**先给答案，再给步骤**。
 
 ## 第 8 步：写遭遇、道具、神兽、通关后
@@ -335,6 +337,7 @@ python pkmn_guide.py story                  # 顺序表 + 全部地图摘要
 python pkmn_guide.py story --list           # 只看顺序与分值
 python pkmn_guide.py story --map 5          # 只看某张地图
 python pkmn_guide.py story --print --min-score 8   # 高分地图摘要全打出来
+python pkmn_guide.py route --map 386 [--from 2,30 --to 40,3]  # 红线路图
 python pkmn_guide.py draft [--only items legend] [--force]   # md 表格草稿
 python pkmn_guide.py build [--md 目录]      # md → HTML 站点
 python pkmn_guide.py all                    # intl + dex + maps + quests + story
@@ -351,6 +354,7 @@ python pkmn_guide.py status                 # 已经生成了什么
 | `scripts/sources.py` | 数据总表 + 中英对照 + 译名解析 |
 | `scripts/dexgen.py` | 图鉴 / 招式 / 道具导出 |
 | `scripts/mapdata.py` | 地图事件解析 + 道具/定点/任务/遭遇汇总 |
+| `scripts/maprender.py` | 地图贴图渲染 + 红线路线标注 |
 | `scripts/plugins.py` | 插件容器解压 + 任务表 + 等级上限 |
 | `scripts/storygen.py` | 推进顺序 + 地图摘要 |
 | `scripts/draftgen.py` | md 表格草稿 |
